@@ -1,12 +1,12 @@
 import os
-from pathlib import Path
 
-from dotenv import load_dotenv
 from sqlalchemy import URL
+
+from app.core.config import load_environment
 
 
 def get_database_url() -> URL:
-    load_dotenv(Path(__file__).resolve().parents[3] / ".env")
+    load_environment()
 
     required = ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD")
     missing = [key for key in required if not os.getenv(key)]

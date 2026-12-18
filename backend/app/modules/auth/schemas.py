@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -15,14 +15,10 @@ from pydantic import (
 from app.modules.users.models import UserRole
 
 
-class RegisterRequest(BaseModel):
+class EmailRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    full_name: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
-    ]
     email: EmailStr
-    password: SecretStr = Field(min_length=12, max_length=128)
 
     @field_validator("email")
     @classmethod
@@ -31,6 +27,30 @@ class RegisterRequest(BaseModel):
         if len(normalized) > 254:
             raise ValueError("Email must contain at most 254 characters")
         return normalized
+
+
+class RegisterRequest(EmailRequest):
+    full_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    ]
+    password: SecretStr = Field(min_length=12, max_length=128)
+
+
+class LoginRequest(EmailRequest):
+    password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class RefreshRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    refresh_token: SecretStr = Field(min_length=1, max_length=4096)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
 
 
 class UserResponse(BaseModel):

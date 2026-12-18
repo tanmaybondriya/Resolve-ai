@@ -62,6 +62,19 @@ Completed on 2026-12-18.
 
 Start the local backend using the command in the FastAPI milestone and use Swagger at `/docs` to try `POST /auth/register`.
 
+## Login, JWT tokens and refresh sessions
+
+Completed on 2026-12-18.
+
+- Added `POST /auth/login`, `POST /auth/refresh` and the bearer-protected `GET /auth/me`. Login verifies Argon2id hashes and rejects inactive users.
+- Chose signed HS256 access tokens with a 15-minute lifetime and refresh tokens with a seven-day absolute session lifetime. Tokens validate their signature, issuer, audience, required claims, expiration and intended type. The signing key is stored in the local Git-ignored `.env`.
+- Applied Alembic revision `95f3eae0ff22` for the `auth_sessions` table. The database stores the current refresh-token ID and session expiration or revocation state. Refresh rotates the token under a row lock, and reuse revokes the affected session. Protected requests check the current user and session status.
+- Verified successful login and profile access, wrong credentials, inactive accounts, invalid and expired tokens, refresh rotation, reuse detection, simultaneous refresh requests and OpenAPI documentation. Removed synthetic users and sessions after testing. `pip check` and `alembic check` passed.
+
+For a fresh setup, generate a random `JWT_SECRET_KEY` of at least 32 bytes in `.env` before using authentication. The existing local environment already has a randomly generated key.
+
+Try the endpoints in Swagger at `/docs`. Log in using an account created through registration, then authorize with the returned access token. Submit the refresh token to `/auth/refresh` to obtain a replacement pair and retain the newest refresh token.
+
 ## Next milestone
 
-Implement login and JWT access and refresh tokens after confirmation.
+Implement logout and backend role-based access control after confirmation.
