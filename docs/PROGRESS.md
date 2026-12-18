@@ -51,6 +51,17 @@ To apply the schema in a local environment:
 .\backend\.venv\Scripts\python.exe -m alembic -c .\backend\alembic.ini upgrade head
 ```
 
+## User registration and password hashing
+
+Completed on 2026-12-18.
+
+- Added a shared SQLAlchemy engine and one database session per request using a FastAPI dependency. Corrected the local `.env` configuration path.
+- Added `POST /auth/register` with validated full name, normalized email and a password of 12–128 characters. The endpoint assigns the engineer role and rejects client-supplied role fields.
+- Passwords are hashed using Argon2id with independently generated salts. Public user responses exclude credentials, and validation error responses omit submitted values.
+- Verified HTTP 201 registration, HTTP 409 duplicate and concurrent registrations, HTTP 422 invalid requests, OpenAPI response schemas, and persisted Argon2id hashes. Removed the synthetic accounts after testing. `pip check` passed.
+
+Start the local backend using the command in the FastAPI milestone and use Swagger at `/docs` to try `POST /auth/register`.
+
 ## Next milestone
 
-Introduce SQLAlchemy request sessions and Argon2id password hashing for user registration after confirmation.
+Implement login and JWT access and refresh tokens after confirmation.
