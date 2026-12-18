@@ -18,6 +18,24 @@ From the repository root, install the dependencies in the existing virtual envir
 
 Open [Swagger UI](http://127.0.0.1:8000/docs) to try the health endpoint.
 
+## PostgreSQL and Alembic foundation
+
+Completed on 2026-12-17.
+
+- Started PostgreSQL 17 through Docker Compose. The service publishes its port on `127.0.0.1` and stores data in a named volume.
+- Set up SQLAlchemy's shared model metadata and a PostgreSQL connection URL. Alembic loads the same `.env` settings as Compose for local development.
+- Verified the container became healthy and SQLAlchemy connected to the configured database as the configured user. Alembic generated a temporary revision from the project template and `upgrade head` succeeded twice against PostgreSQL. The `alembic_version` table has no revision rows yet.
+
+For a fresh setup, copy `.env.example` to `.env` and replace the password placeholder before starting PostgreSQL. Compose applies these credentials when it first initializes the database volume.
+
+From the repository root, with Docker Desktop running:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pip install -r .\backend\requirements.txt
+docker compose up -d --wait postgres
+.\backend\.venv\Scripts\python.exe -m alembic -c .\backend\alembic.ini upgrade head
+```
+
 ## Next milestone
 
-Start PostgreSQL and database migrations after confirmation.
+Define the user model and generate its first schema migration after confirmation.
