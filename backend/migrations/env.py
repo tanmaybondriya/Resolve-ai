@@ -3,6 +3,8 @@ from sqlalchemy import create_engine, pool
 
 from app.database.base import Base
 from app.database.config import get_database_url
+# Import models so their tables are registered in Base.metadata for autogenerate.
+from app.modules.users.models import User
 
 
 def run_migrations_offline() -> None:

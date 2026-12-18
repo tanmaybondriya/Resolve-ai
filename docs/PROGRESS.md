@@ -36,6 +36,21 @@ docker compose up -d --wait postgres
 .\backend\.venv\Scripts\python.exe -m alembic -c .\backend\alembic.ini upgrade head
 ```
 
+## User model and first schema migration
+
+Completed on 2026-12-18.
+
+- Added the `users` model with a UUID primary key, full name, unique lowercase email, password hash, role, active status and timezone-aware timestamps.
+- The role is a Python `StrEnum` backed by a database check constraint. The three allowed values are `admin`, `engineer` and `incident_manager`. The database defaults new users to `engineer`.
+- Applied Alembic revision `75387930b503` to PostgreSQL. `alembic current` showed the revision at head, and `alembic check` reported no new upgrade operations.
+- Verified an ORM insert, default values and database rejection of duplicate emails, uppercase emails and invalid roles. Rolled back all synthetic test records.
+
+To apply the schema in a local environment:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m alembic -c .\backend\alembic.ini upgrade head
+```
+
 ## Next milestone
 
-Define the user model and generate its first schema migration after confirmation.
+Introduce SQLAlchemy request sessions and Argon2id password hashing for user registration after confirmation.
