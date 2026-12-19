@@ -95,6 +95,17 @@ Set-Location ..
 
 Log in through Swagger at `/docs`, authorize with the access token, and try the administrator routes.
 
+## Incident model and initial schema migration
+
+Completed on 2026-12-19.
+
+- Added the `incidents` model with a UUID primary key, title, description, affected service, severity, lifecycle status, creator, optional assignee and timezone-aware timestamps for creation, modification, resolution and closure.
+- Defined four severity levels (`SEV-1` through `SEV-4`) and eight lifecycle states. `REJECTED` represents rejection of the proposed remediation, and `INVESTIGATION_FAILED` represents an unsuccessful investigation. New incidents default to `OPEN`; reopening will return an incident to `OPEN` through the lifecycle workflow.
+- Linked creators and assignees to the `users` table using foreign keys. Creator deletion is restricted to preserve provenance; deletion of an assignee clears the assignment. Added indexes for creator, assignee and status queries.
+- Applied Alembic revision `7a16dc3819e9`. Verified ORM creation, default values, each status, database restrictions on invalid severities, statuses and foreign keys, and the creator/assignee deletion behavior. All synthetic records were rolled back. `alembic check` reported no new upgrade operations.
+
+The model provides the persisted state for upcoming incident APIs. Lifecycle transition rules and permissions will be enforced in the application workflow.
+
 ## Next milestone
 
-Define the incident model, its lifecycle statuses and the first incident migration after confirmation.
+Implement incident creation, listing, retrieval and updates with backend-enforced role and assignment permissions after confirmation.
