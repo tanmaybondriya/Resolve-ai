@@ -5,7 +5,7 @@ from uuid import uuid4
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from psycopg.errors import UniqueViolation
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -18,7 +18,7 @@ from app.core.tokens import (
     decode_token,
 )
 from app.database.session import get_db
-from app.modules.auth.dependencies import get_current_user, invalid_token
+from app.modules.auth.dependencies import get_access_claims, get_current_user, invalid_token
 from app.modules.auth.models import AuthSession
 from app.modules.auth.schemas import (
     LoginRequest,
@@ -166,3 +166,21 @@ def read_current_user(
 ) -> UserResponse:
     response.headers["Cache-Control"] = "no-store"
     return UserResponse.model_validate(user)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout_user(
+    claims: Annotated[TokenClaims, Depends(get_access_claims)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Response:
+    db.execute(
+        update(AuthSession)
+        .where(
+            AuthSession.id == claims.session_id,
+            AuthSession.user_id == claims.user_id,
+            AuthSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(UTC))
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

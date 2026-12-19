@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -7,10 +8,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.tokens import decode_token
+from app.core.tokens import TokenClaims, decode_token
 from app.database.session import get_db
 from app.modules.auth.models import AuthSession
-from app.modules.users.models import User
+from app.modules.users.models import User, UserRole
 
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -24,18 +25,22 @@ def invalid_token() -> HTTPException:
     )
 
 
-def get_current_user(
+def get_access_claims(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
-    db: Annotated[Session, Depends(get_db)],
-) -> User:
+) -> TokenClaims:
     if credentials is None:
         raise invalid_token()
 
     try:
-        claims = decode_token(credentials.credentials, "access")
+        return decode_token(credentials.credentials, "access")
     except jwt.InvalidTokenError as exc:
         raise invalid_token() from exc
 
+
+def get_current_user(
+    claims: Annotated[TokenClaims, Depends(get_access_claims)],
+    db: Annotated[Session, Depends(get_db)],
+) -> User:
     user = db.scalar(
         select(User)
         .join(AuthSession, AuthSession.user_id == User.id)
@@ -51,3 +56,14 @@ def get_current_user(
         raise invalid_token()
 
     return user
+
+
+def require_roles(*allowed_roles: UserRole) -> Callable[..., User]:
+    def check_role(user: Annotated[User, Depends(get_current_user)]) -> User:
+        if user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions"
+            )
+        return user
+
+    return check_role

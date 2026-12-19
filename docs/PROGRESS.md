@@ -75,6 +75,26 @@ For a fresh setup, generate a random `JWT_SECRET_KEY` of at least 32 bytes in `.
 
 Try the endpoints in Swagger at `/docs`. Log in using an account created through registration, then authorize with the returned access token. Submit the refresh token to `/auth/refresh` to obtain a replacement pair and retain the newest refresh token.
 
+## Logout and backend role-based access control
+
+Completed on 2026-12-18.
+
+- Added `POST /auth/logout` to revoke the authenticated token's session in PostgreSQL. Both access and refresh tokens for that session are then rejected, while other sessions remain active.
+- Added a reusable `require_roles` dependency that checks the active user's current database role. `GET /users` and `PATCH /users/{user_id}/role` are admin-only.
+- Administrators can assign the three defined roles to another user. Self-role updates are forbidden. Role updates lock the acting administrator and target user in a consistent order and recheck the administrator's authority before making changes.
+- Added a local operator command to promote an existing active registered account to administrator. Public registration still assigns the engineer role.
+- Verified HTTP 401 for unauthenticated requests, HTTP 403 for unauthorized roles, administrator listing and role assignment, immediate permission changes, concurrent administrator demotion, logout, and concurrent logout and refresh. Synthetic accounts and sessions were removed. No new dependencies or schema revisions were required.
+
+Register your own account, then run the following from the repository root in PowerShell, substituting its email address.
+
+```powershell
+Set-Location backend
+.\.venv\Scripts\python.exe -m app.modules.users.bootstrap_admin "your-email@example.com"
+Set-Location ..
+```
+
+Log in through Swagger at `/docs`, authorize with the access token, and try the administrator routes.
+
 ## Next milestone
 
-Implement logout and backend role-based access control after confirmation.
+Define the incident model, its lifecycle statuses and the first incident migration after confirmation.

@@ -3,12 +3,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.modules.auth.router import router as auth_router
+from app.modules.users.router import router as users_router
 
 app = FastAPI(title="ResolveAI API",
               description="AI-powered IT incident resolution platform",
               version="0.1.0")
 
 app.include_router(auth_router)
+app.include_router(users_router)
 
 
 @app.exception_handler(RequestValidationError)
