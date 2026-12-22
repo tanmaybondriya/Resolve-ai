@@ -106,6 +106,18 @@ Completed on 2026-12-19.
 
 The model provides the persisted state for upcoming incident APIs. Lifecycle transition rules and permissions will be enforced in the application workflow.
 
+## Incident management APIs
+
+Completed on 2026-12-19.
+
+- Added `POST /incidents`, `GET /incidents`, `GET /incidents/{incident_id}` and `PATCH /incidents/{incident_id}` with Pydantic validation and SQLAlchemy persistence.
+- Engineers create incidents assigned to themselves and can view or edit incidents currently assigned to them. Incident managers can create, view and edit all incidents, including assigning or unassigning active engineers. Administrators can view all incidents and will use the lifecycle workflow for recommendation approvals.
+- Added filters for status, severity, service and assignee, with bounded pagination and stable ordering. Requests to access incidents outside an engineer's assignments return HTTP 404.
+- New incidents receive their creator and `OPEN` status from the backend. Updates allow incident details and manager-controlled assignment changes. Row locks serialize reassignment and editing of the same incident.
+- Verified creation and partial updates, all role and assignment restrictions, filtering and pagination, invalid input, concurrent reassignment, and Swagger bearer authentication against a running server and PostgreSQL. Removed the synthetic records. No new dependencies or database revisions were required.
+
+Try the incident endpoints in Swagger at `/docs` using an engineer or incident manager access token.
+
 ## Next milestone
 
-Implement incident creation, listing, retrieval and updates with backend-enforced role and assignment permissions after confirmation.
+Implement validated incident lifecycle transitions, role-based approval and recovery rules after confirmation.
