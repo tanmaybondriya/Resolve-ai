@@ -2,9 +2,10 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, model_validator
 
 from app.modules.incidents.models import IncidentSeverity, IncidentStatus
+from app.modules.users.models import UserRole
 
 
 Title = Annotated[
@@ -62,3 +63,36 @@ class IncidentResponse(BaseModel):
     updated_at: datetime
     resolved_at: datetime | None
     closed_at: datetime | None
+
+
+class IncidentTransitionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_status: IncidentStatus
+    status: IncidentStatus
+    note: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+    ]
+    recovery_verified: StrictBool = False
+
+    @model_validator(mode="after")
+    def validate_recovery(self) -> "IncidentTransitionRequest":
+        if self.status == IncidentStatus.RESOLVED and not self.recovery_verified:
+            raise ValueError("Resolution requires verified recovery and a verification note")
+        if self.status != IncidentStatus.RESOLVED and self.recovery_verified:
+            raise ValueError("Recovery verification applies only to resolution")
+        return self
+
+
+class IncidentTransitionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    incident_id: UUID
+    actor_id: UUID
+    actor_role: UserRole
+    from_status: IncidentStatus
+    to_status: IncidentStatus
+    note: str
+    recovery_verified: bool
+    created_at: datetime

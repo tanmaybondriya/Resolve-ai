@@ -118,6 +118,26 @@ Completed on 2026-12-19.
 
 Try the incident endpoints in Swagger at `/docs` using an engineer or incident manager access token.
 
+## Incident lifecycle, approvals and recovery verification
+
+Completed on 2026-12-22.
+
+- Added `POST /incidents/{incident_id}/transitions` and `GET /incidents/{incident_id}/transitions` for controlled status changes and paginated lifecycle history. Each transition records the actor, their role, previous and new status, reason and timestamp.
+- Defined permitted status transitions in `lifecycle.py`. Assigned engineers and incident managers may start or retry investigations, submit for approval and record failures. Administrators and incident managers may approve or reject pending recommendations. Incident managers alone may resolve, close or reopen incidents.
+- Resolution requires an explicit recovery verification confirmation and a nonempty note documenting the manager's manual verification. Approval itself leaves the resolution timestamp unset. Reopening clears the current resolution and closure timestamps while preserving history. AI findings and automated investigation completion will be integrated in later milestones.
+- Applied Alembic revision `195878a134f2` for `incident_transitions`. Row locks and an expected-status check prevent conflicting simultaneous transitions, and the status change and history record commit together.
+- Verified the full lifecycle, failure and retry, rejection, permissions, stale/concurrent transitions, recovery confirmation, history and reopening through HTTP against PostgreSQL. Removed synthetic records. `pip check` and `alembic check` passed.
+
+Example request to start an assigned incident's investigation:
+
+```json
+{
+  "expected_status": "OPEN",
+  "status": "INVESTIGATING",
+  "note": "Starting investigation of the reported payment failures."
+}
+```
+
 ## Next milestone
 
-Implement validated incident lifecycle transitions, role-based approval and recovery rules after confirmation.
+Implement log upload and ingestion for assigned incidents after confirmation.

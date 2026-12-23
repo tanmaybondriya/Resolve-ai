@@ -2,10 +2,13 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, Uuid, func
+from sqlalchemy import (
+    Boolean, CheckConstraint, DateTime, Enum, ForeignKey, String, Text, Uuid, false, func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
+from app.modules.users.models import UserRole
 
 
 class IncidentSeverity(StrEnum):
@@ -66,3 +69,45 @@ class Incident(Base):
     )
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class IncidentTransition(Base):
+    __tablename__ = "incident_transitions"
+    __table_args__ = (
+        CheckConstraint(
+            "recovery_verified = (to_status = 'RESOLVED')",
+            name="ck_incident_transitions_recovery_verified",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    incident_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("incidents.id", ondelete="RESTRICT"), index=True
+    )
+    actor_id: Mapped[UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    actor_role: Mapped[UserRole] = mapped_column(
+        Enum(
+            UserRole,
+            values_callable=lambda roles: [role.value for role in roles],
+            native_enum=False,
+            create_constraint=True,
+            name="ck_incident_transitions_actor_role",
+        )
+    )
+    from_status: Mapped[IncidentStatus] = mapped_column(
+        Enum(
+            IncidentStatus, native_enum=False, create_constraint=True,
+            name="ck_incident_transitions_from_status",
+        )
+    )
+    to_status: Mapped[IncidentStatus] = mapped_column(
+        Enum(
+            IncidentStatus, native_enum=False, create_constraint=True,
+            name="ck_incident_transitions_to_status",
+        )
+    )
+    note: Mapped[str] = mapped_column(Text)
+    recovery_verified: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
