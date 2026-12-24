@@ -138,6 +138,17 @@ Example request to start an assigned incident's investigation:
 }
 ```
 
+## Incident log upload and ingestion
+
+Completed on 2026-12-23.
+
+- Added `POST /incidents/{incident_id}/logs` for multipart uploads and `GET /incidents/{incident_id}/logs` for paginated upload metadata. Assigned engineers and incident managers can upload; admins and incident managers can view metadata, and engineers can view metadata for their assigned incidents.
+- Added `python-multipart` and allowlisted UTF-8 `.log`, `.txt`, `.json`, `.jsonl` and `.ndjson` files. Validate file size (10 MiB), filename, text encoding, nonempty content and structured JSON syntax. FastAPI also bounds the complete multipart request.
+- Applied Alembic revision `1ee1d9ee6946` for `log_uploads`. PostgreSQL stores the original bytes atomically with the incident reference, uploader, filename, format, size, SHA-256 digest and creation timestamp. Metadata responses exclude raw bytes. Repeated uploads of identical content and format within an incident return the existing metadata.
+- Verified upload formats, the exact file size limit, multipart body limit, malformed content, path-like filenames, concurrent duplicate uploads, assignment permissions, raw-byte persistence and OpenAPI multipart documentation against PostgreSQL. Removed synthetic test records. `alembic check` passed.
+
+Try the upload endpoint in Swagger at `/docs` with a synthetic or public log file. Raw uploads are retained for the next processing milestone, where normalized log entries and sensitive-data redaction will be implemented.
+
 ## Next milestone
 
-Implement log upload and ingestion for assigned incidents after confirmation.
+Implement log parsing, timestamp and severity normalization, sensitive-data redaction and normalized log storage after confirmation.
