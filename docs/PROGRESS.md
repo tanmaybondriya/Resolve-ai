@@ -149,6 +149,18 @@ Completed on 2026-12-23.
 
 Try the upload endpoint in Swagger at `/docs` with a synthetic or public log file. Raw uploads are retained for the next processing milestone, where normalized log entries and sensitive-data redaction will be implemented.
 
+## Log parsing, normalization and sensitive-data redaction
+
+Completed on 2026-12-24.
+
+- Added `POST /incidents/{incident_id}/logs/{upload_id}/process` for assigned engineers and incident managers. Processing is explicit and synchronous. Existing uploads are supported. A row lock and a single transaction prevent duplicate entries when requests overlap or retry.
+- Added `GET /incidents/{incident_id}/logs/{upload_id}/entries` for readers with incident access. Results are paginated in source order. Alembic revision `6a082d8207b6` created `log_entries` with a composite key on upload ID and entry sequence.
+- Parse UTF-8 text, JSON objects and arrays, and JSON Lines. Convert ISO timestamps and numeric Unix seconds or milliseconds to UTC. Assume UTC for timestamps without a zone. Missing or invalid timestamps become null. Unrecognized severities become `UNKNOWN`.
+- Extract message, msg or event strings from structured records. Other fields are excluded from normalized messages. Pattern-based redaction covers common credential assignments, authorization headers, URI credentials, private key blocks, email addresses and IPv4 addresses. The original upload remains intact in PostgreSQL and may contain sensitive data. Use synthetic or public logs only.
+- Verified four automated regression tests and live HTTP/PostgreSQL checks with synthetic text, JSON and 501 JSON Lines records. Checked role and assignment restrictions, concurrent retries, pagination, original byte retention and redacted results. Removed synthetic records. Alembic and dependency consistency checks passed.
+
+In Swagger, upload a synthetic file, submit its upload ID to the processing endpoint, then retrieve its entries. To run the parser tests from the backend directory, use `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
+
 ## Next milestone
 
-Implement log parsing, timestamp and severity normalization, sensitive-data redaction and normalized log storage after confirmation.
+Define time-window features and implement shared preprocessing for anomaly detection training and inference after confirmation.

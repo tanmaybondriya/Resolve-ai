@@ -1,16 +1,19 @@
 from hashlib import sha256
+from itertools import batched
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.modules.incidents.models import Incident
 from app.modules.incidents.router import IncidentReader, IncidentWriter, accessible_incidents
-from app.modules.logs.models import LogUpload, MAX_LOG_BYTES
-from app.modules.logs.schemas import LogUploadResponse
+from app.modules.logs.models import LogEntry, LogUpload, MAX_LOG_BYTES
+from app.modules.logs.processing import parse_entries
+from app.modules.logs.schemas import LogEntryResponse, LogProcessingResponse, LogUploadResponse
+from app.modules.users.models import User
 from app.modules.logs.validation import validate_upload
 
 
@@ -91,3 +94,62 @@ def list_logs(
     ).all()
     response.headers["Cache-Control"] = "no-store"
     return [LogUploadResponse.model_validate(upload) for upload in uploads]
+
+
+def find_upload(
+    db: Session, user: User, incident_id: UUID, upload_id: UUID, *, lock: bool = False
+) -> LogUpload:
+    query = select(LogUpload).where(
+        LogUpload.id == upload_id,
+        LogUpload.incident_id == incident_id,
+        LogUpload.incident_id.in_(accessible_incidents(user).with_only_columns(Incident.id)),
+    )
+    if lock:
+        query = query.with_for_update()
+    upload = db.scalar(query)
+    if upload is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Log upload not found")
+    return upload
+
+
+@router.post("/{upload_id}/process", response_model=LogProcessingResponse)
+def process_log(
+    incident_id: UUID,
+    upload_id: UUID,
+    response: Response,
+    user: IncidentWriter,
+    db: Annotated[Session, Depends(get_db)],
+) -> LogProcessingResponse:
+    upload = find_upload(db, user, incident_id, upload_id, lock=True)
+    count = db.scalar(
+        select(func.count()).select_from(LogEntry).where(LogEntry.upload_id == upload_id)
+    )
+    if not count:
+        # Commit all batches together so a failed attempt can be retried safely.
+        count = 0
+        for batch in batched(parse_entries(upload.content, upload.format), 500):
+            rows = [dict(entry, upload_id=upload_id) for entry in batch]
+            db.execute(insert(LogEntry), rows)
+            count += len(rows)
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return LogProcessingResponse(upload_id=upload_id, entry_count=count)
+
+
+@router.get("/{upload_id}/entries", response_model=list[LogEntryResponse])
+def list_entries(
+    incident_id: UUID,
+    upload_id: UUID,
+    response: Response,
+    user: IncidentReader,
+    db: Annotated[Session, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[LogEntryResponse]:
+    find_upload(db, user, incident_id, upload_id)
+    entries = db.scalars(
+        select(LogEntry).where(LogEntry.upload_id == upload_id)
+        .order_by(LogEntry.sequence).offset(offset).limit(limit)
+    ).all()
+    response.headers["Cache-Control"] = "no-store"
+    return [LogEntryResponse.model_validate(entry) for entry in entries]

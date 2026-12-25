@@ -17,3 +17,17 @@ class LogUploadResponse(BaseModel):
     size_bytes: int
     sha256: str
     created_at: datetime
+
+
+class LogEntryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    sequence: int
+    timestamp: datetime | None
+    severity: str
+    message: str
+
+
+class LogProcessingResponse(BaseModel):
+    upload_id: UUID
+    entry_count: int
