@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from app.modules.logs.features import LogWindow
 from app.modules.logs.models import LogFormat
 
 
@@ -31,3 +32,12 @@ class LogEntryResponse(BaseModel):
 class LogProcessingResponse(BaseModel):
     upload_id: UUID
     entry_count: int
+
+
+class LogFeaturesResponse(BaseModel):
+    upload_id: UUID
+    total_entries: int
+    missing_timestamp_count: int
+    window_seconds: int = 60
+    windows: list[LogWindow]
+    has_more: bool

@@ -1,5 +1,5 @@
 from hashlib import sha256
-from itertools import batched
+from itertools import batched, islice
 from typing import Annotated
 from uuid import UUID
 
@@ -10,9 +10,12 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.modules.incidents.models import Incident
 from app.modules.incidents.router import IncidentReader, IncidentWriter, accessible_incidents
+from app.modules.logs.features import build_windows
 from app.modules.logs.models import LogEntry, LogUpload, MAX_LOG_BYTES
 from app.modules.logs.processing import parse_entries
-from app.modules.logs.schemas import LogEntryResponse, LogProcessingResponse, LogUploadResponse
+from app.modules.logs.schemas import (
+    LogEntryResponse, LogFeaturesResponse, LogProcessingResponse, LogUploadResponse,
+)
 from app.modules.users.models import User
 from app.modules.logs.validation import validate_upload
 
@@ -153,3 +156,44 @@ def list_entries(
     ).all()
     response.headers["Cache-Control"] = "no-store"
     return [LogEntryResponse.model_validate(entry) for entry in entries]
+
+
+@router.get("/{upload_id}/features", response_model=LogFeaturesResponse)
+def get_log_features(
+    incident_id: UUID,
+    upload_id: UUID,
+    response: Response,
+    user: IncidentReader,
+    db: Annotated[Session, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> LogFeaturesResponse:
+    """Return observed UTC minutes. Error rate includes ERROR and CRITICAL entries."""
+    find_upload(db, user, incident_id, upload_id)
+    total, timestamped = db.execute(
+        select(func.count(), func.count(LogEntry.timestamp))
+        .select_from(LogEntry)
+        .where(LogEntry.upload_id == upload_id)
+    ).one()
+    if total == 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Process the log upload first"
+        )
+
+    query = (
+        select(LogEntry.timestamp, LogEntry.severity)
+        .where(LogEntry.upload_id == upload_id, LogEntry.timestamp.is_not(None))
+        .order_by(LogEntry.timestamp, LogEntry.sequence)
+        .execution_options(yield_per=1000)
+    )
+    with db.execute(query) as rows:
+        windows = list(islice(build_windows(rows.tuples()), offset, offset + limit + 1))
+
+    response.headers["Cache-Control"] = "no-store"
+    return LogFeaturesResponse(
+        upload_id=upload_id,
+        total_entries=total,
+        missing_timestamp_count=total - timestamped,
+        windows=windows[:limit],
+        has_more=len(windows) > limit,
+    )

@@ -161,6 +161,16 @@ Completed on 2026-12-24.
 
 In Swagger, upload a synthetic file, submit its upload ID to the processing endpoint, then retrieve its entries. To run the parser tests from the backend directory, use `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
 
+## Time-window features for anomaly detection
+
+Completed on 2026-12-25.
+
+- Added a shared Python function in `backend/app/modules/logs/features.py` for training and inference. It accepts normalized timestamp and severity pairs ordered by time, groups events by UTC minute and yields one feature row per observed minute. No message text enters the feature calculation.
+- Added `GET /incidents/{incident_id}/logs/{upload_id}/features` with incident read permissions, pagination and missing timestamp counts. Process the upload first using the existing POST endpoint. The database supplies ordered rows in batches. Windows are calculated on demand.
+- Each window begins at second zero and excludes the next minute boundary. It reports total, warning, error, critical and unknown counts. The error rate is the fraction of timestamped log events in that minute classified as ERROR or CRITICAL. It measures log composition, not the fraction of failed requests.
+- Excluded untimestamped entries from aggregation and reported their count separately. No synthetic zero-count windows are inserted for gaps in coverage.
+- All eight parser and feature tests passed. Verified HTTP and PostgreSQL behavior using synthetic uploads, including out-of-order events, missing timestamps, assignment permissions, unprocessed uploads, pagination and gap handling. Removed the synthetic records. No new dependencies or database revisions were required.
+
 ## Next milestone
 
-Define time-window features and implement shared preprocessing for anomaly detection training and inference after confirmation.
+Prepare a labelled synthetic baseline and evaluate an Isolation Forest using the shared window features after confirmation.
