@@ -171,6 +171,25 @@ Completed on 2026-12-25.
 - Excluded untimestamped entries from aggregation and reported their count separately. No synthetic zero-count windows are inserted for gaps in coverage.
 - All eight parser and feature tests passed. Verified HTTP and PostgreSQL behavior using synthetic uploads, including out-of-order events, missing timestamps, assignment permissions, unprocessed uploads, pagination and gap handling. Removed the synthetic records. No new dependencies or database revisions were required.
 
+## Synthetic dataset and Isolation Forest baseline
+
+Completed on 2026-12-25.
+
+- Generated four synthetic days of normalized payment-service events with seed 42 and daily traffic variation. Used the same `build_windows` function as the API. Each row represents one observed UTC minute. Only the six numeric features enter the model. Labels, scenario names, timestamps and split names are excluded from fitting and scoring.
+- Trained 100 isolation trees on the first 2,880 normal minutes. Used the next 1,440 normal minutes to set a threshold at the 99th percentile of negated score_samples values (higher quantile method). Flagged scores strictly above that threshold. Reserved the last 1,440 minutes for evaluation.
+- The synthetic test day had 60 anomalous minutes in six ten-minute episodes. Detected 29 anomalous minutes, missed 31 and flagged 14 of 1,380 normal minutes. Precision was 67.44%, recall 48.33%, F1 56.31% and average precision 61.53%. These are synthetic window-level results, not production incident metrics.
+- Detected 20/20 error-burst minutes, 5/20 volume spikes, 2/10 warning bursts and 2/10 low-volume minutes. The baseline misses many volume changes. Anomaly scores alone do not establish root cause.
+- Repeated the run and verified identical CSV and metrics output. Reloaded the generated local model and checked predictions against the saved test rows. All eight parser and feature tests and pip check passed.
+
+Run from the repository root in PowerShell:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pip install -r ml/requirements.txt
+.\backend\.venv\Scripts\python.exe -m ml.training.isolation_forest
+```
+
+The runner writes the labelled dataset, metrics and model with its threshold and feature order to the Git-ignored `ml/artifacts/` directory. The ML requirements are separate so the API can run independently of model training.
+
 ## Next milestone
 
-Prepare a labelled synthetic baseline and evaluate an Isolation Forest using the shared window features after confirmation.
+Review missed anomaly windows and compare a traffic-aware baseline on a fresh synthetic holdout after confirmation.

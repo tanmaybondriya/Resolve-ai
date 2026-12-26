@@ -20,6 +20,7 @@ coverage/
 .idea/
 
 # Machine learning
+ml/artifacts/
 *.pt
 *.pth
 *.pkl
