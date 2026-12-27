@@ -190,6 +190,38 @@ Run from the repository root in PowerShell:
 
 The runner writes the labelled dataset, metrics and model with its threshold and feature order to the Git-ignored `ml/artifacts/` directory. The ML requirements are separate so the API can run independently of model training.
 
+## Traffic-aware anomaly detection comparison
+
+Completed on 2026-12-26.
+
+- Reviewed the original test day. Missed low-volume windows had a median of 22 logs and zero errors. The six-feature forest had no time-of-day context.
+- Kept the original forest settings, normal training days and calibration day. Estimated the mean and standard deviation of log volume for each UTC hour from its 120 training minutes. For each new minute, compute the absolute difference from its hourly mean divided by its hourly standard deviation, with a minimum denominator of one.
+- Compared the original 99th percentile forest threshold with a hybrid that alerts when either the forest score or volume deviation exceeds its respective 99.5th percentile on calibration data. Each detector flagged 14 of the 1,440 normal calibration windows. This is a nominal alert budget, not a guarantee on future data.
+- Held out a fresh synthetic day (January 5 UTC, seed 20261226) with different episode times. Both methods saw exactly the same 1,440 windows. Labels were used for evaluation only.
+
+| Test-day measure | Original forest | Forest plus hourly volume |
+|---|---:|---:|
+| Precision | 69.39% | 75.81% |
+| Recall | 56.67% | 78.33% |
+| F1 | 62.39% | 77.05% |
+| False positives / 1,380 normal minutes | 15 | 15 |
+| Volume spikes detected | 12/20 | 20/20 |
+| Low-volume minutes detected | 0/10 | 10/10 |
+| Error bursts detected | 20/20 | 16/20 |
+| Warning bursts detected | 2/10 | 1/10 |
+
+The stricter forest threshold missed some error and warning bursts. These synthetic results cover observed minutes only, with one simulated daily pattern and a single service. The experiment does not measure whole incidents or complete logging outages.
+
+From the repository root, run the following in PowerShell. The numerical library needed a single thread on the development machine.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+.\backend\.venv\Scripts\python.exe -m ml.evaluation.traffic_baseline
+```
+
+Inspect `ml/artifacts/traffic_comparison.csv` for per-minute decisions and `ml/artifacts/traffic_comparison.json` for thresholds, hourly statistics and metrics. Verified repeatable outputs, original baseline preservation, chronological separation, training-only hourly profiles and independently recomputed decisions and metrics. The comparison runs offline and leaves the original model artifact intact.
+
 ## Next milestone
 
-Review missed anomaly windows and compare a traffic-aware baseline on a fresh synthetic holdout after confirmation.
+Implement offline inference on processed upload windows with a saved model, feature order and calibrated thresholds after confirmation.

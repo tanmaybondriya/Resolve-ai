@@ -23,6 +23,13 @@ def generate_windows(seed: int = 42) -> list[tuple[LogWindow, str]]:
         index = 3 * MINUTES_PER_DAY + start
         scenarios[index:index + 10] = [scenario] * 10
 
+    return simulate_minutes(scenarios, START, rng)
+
+
+def simulate_minutes(
+    scenarios: list[str], start_time: datetime, rng: np.random.Generator
+) -> list[tuple[LogWindow, str]]:
+    """Simulate a minute-aligned scenario schedule using the API's feature builder."""
     def events():
         for minute, scenario in enumerate(scenarios):
             # Daily traffic variation and ordinary minute-to-minute noise.
@@ -34,7 +41,7 @@ def generate_windows(seed: int = 42) -> list[tuple[LogWindow, str]]:
             critical = 0.02 if scenario == "error_burst" else 0.002
             probabilities = [warning, error, critical, 0.003]
             counts = rng.multinomial(volume, [*probabilities, 1 - sum(probabilities)])
-            timestamp = START + timedelta(minutes=minute)
+            timestamp = start_time + timedelta(minutes=minute)
             for severity, count in zip(SEVERITIES, counts, strict=True):
                 for _ in range(count):
                     yield timestamp, severity
