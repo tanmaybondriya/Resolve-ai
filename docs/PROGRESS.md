@@ -199,16 +199,16 @@ Completed on 2026-12-26.
 - Compared the original 99th percentile forest threshold with a hybrid that alerts when either the forest score or volume deviation exceeds its respective 99.5th percentile on calibration data. Each detector flagged 14 of the 1,440 normal calibration windows. This is a nominal alert budget, not a guarantee on future data.
 - Held out a fresh synthetic day (January 5 UTC, seed 20261226) with different episode times. Both methods saw exactly the same 1,440 windows. Labels were used for evaluation only.
 
-| Test-day measure | Original forest | Forest plus hourly volume |
-|---|---:|---:|
-| Precision | 69.39% | 75.81% |
-| Recall | 56.67% | 78.33% |
-| F1 | 62.39% | 77.05% |
-| False positives / 1,380 normal minutes | 15 | 15 |
-| Volume spikes detected | 12/20 | 20/20 |
-| Low-volume minutes detected | 0/10 | 10/10 |
-| Error bursts detected | 20/20 | 16/20 |
-| Warning bursts detected | 2/10 | 1/10 |
+| Test-day measure                       | Original forest | Forest plus hourly volume |
+| -------------------------------------- | --------------: | ------------------------: |
+| Precision                              |          69.39% |                    75.81% |
+| Recall                                 |          56.67% |                    78.33% |
+| F1                                     |          62.39% |                    77.05% |
+| False positives / 1,380 normal minutes |              15 |                        15 |
+| Volume spikes detected                 |           12/20 |                     20/20 |
+| Low-volume minutes detected            |            0/10 |                     10/10 |
+| Error bursts detected                  |           20/20 |                     16/20 |
+| Warning bursts detected                |            2/10 |                      1/10 |
 
 The stricter forest threshold missed some error and warning bursts. These synthetic results cover observed minutes only, with one simulated daily pattern and a single service. The experiment does not measure whole incidents or complete logging outages.
 
@@ -222,6 +222,35 @@ $env:OMP_NUM_THREADS = '1'
 
 Inspect `ml/artifacts/traffic_comparison.csv` for per-minute decisions and `ml/artifacts/traffic_comparison.json` for thresholds, hourly statistics and metrics. Verified repeatable outputs, original baseline preservation, chronological separation, training-only hourly profiles and independently recomputed decisions and metrics. The comparison runs offline and leaves the original model artifact intact.
 
+## Offline inference for processed incident logs
+
+Completed on 2026-12-27.
+
+- The comparison runner now saves the fitted Isolation Forest, six ordered features, 60-second window size, scikit-learn version, hourly traffic profile and both calibrated cutoffs in a single local artifact at `ml/artifacts/traffic_forest.joblib`. Only load locally trained, trusted joblib files.
+- Shared the feature matrix and traffic scoring code between evaluation and offline inference. The CLI fetches numeric windows from the existing authenticated local features endpoint, validates upload identity, window size and order, and follows pagination. It uses the saved detector without calling fit or changing thresholds.
+- A score ratio above 1 means at least one cutoff was exceeded. Each result records the minute, volume, forest score, absolute volume deviation in standard deviations and triggering checks. The ratio is not a probability. The model was calibrated on synthetic payment-service data, so other service volumes may produce misleading alerts.
+- Verified unchanged comparison CSV and JSON, scoring on 103 synthetic minutes across two HTTP pages, high and low volume, missing timestamps, unprocessed uploads, authentication and assignment restrictions. Disabled fitting during verification and confirmed unchanged model bytes. Synthetic records were removed.
+
+Run from the repository root using PowerShell. Generate the model once during setup, then use the scoring command for subsequent uploads. The existing backend must be running locally with a processed upload. Replace both placeholders with UUIDs and enter only the access token at the hidden prompt.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+.\backend\.venv\Scripts\python.exe -m ml.evaluation.traffic_baseline
+.\backend\.venv\Scripts\python.exe -m ml.inference.score_upload <incident_id> <upload_id>
+```
+
+## Authenticated anomaly scoring API
+
+Completed on 2026-12-30.
+
+- Added `GET /incidents/{incident_id}/logs/{upload_id}/anomalies` using the existing features endpoint as a FastAPI dependency. It checks incident permissions, upload ownership and processing prerequisites before loading the model. Assigned engineers, incident managers and administrators can read the scores.
+- Moved the common scoring code into `backend/app/modules/logs/detector.py`. The evaluation runner, offline CLI and HTTP API share it. Model loading remains optional for the other API routes. Each worker caches the trusted local model following a successful load. Restart the backend after replacing the artifact.
+- The endpoint scores one page at a time, with a default limit of 50 and maximum of 100. `flagged_on_page` refers to that page. `missing_timestamp_count` refers to the whole upload. Use `offset` and `has_more` to continue. A score ratio greater than 1 indicates that a cutoff was exceeded. Trigger names identify the check that fired, not the cause of a failure. The current thresholds reflect synthetic payment-service traffic.
+- Verified HTTP scoring against PostgreSQL for 103 synthetic windows on two pages, matching all offline scores and decisions. Verified cache reuse, unchanged model bytes, no retraining, missing timestamps, access restrictions, unavailable detector handling and Swagger security. Removed synthetic records.
+
+For a fresh setup install `ml/requirements.txt` in the backend virtual environment and generate the local model once using the comparison command above. With the backend running, authorize in Swagger at `/docs`, process a synthetic upload and try the anomalies route. An unprocessed upload returns 409, an upload without timestamped entries returns 422 and an unavailable detector returns 503.
+
 ## Next milestone
 
-Implement offline inference on processed upload windows with a saved model, feature order and calibrated thresholds after confirmation.
+Prepare ordered sequences of consecutive minute windows for the LSTM autoencoder after confirmation.

@@ -4,12 +4,15 @@ import csv
 import json
 from datetime import UTC, timedelta
 
+import joblib
 import numpy as np
+from sklearn import __version__ as sklearn_version
 from sklearn.ensemble import IsolationForest
 
 from backend.app.modules.logs.features import LogWindow
 from ml.preprocessing.synthetic import MINUTES_PER_DAY, START, generate_windows, simulate_minutes
-from ml.training.isolation_forest import OUTPUT, evaluate, feature_matrix
+from backend.app.modules.logs.detector import BUNDLE, FEATURES, OUTPUT, feature_matrix, score_windows, volume_scores
+from ml.training.isolation_forest import evaluate
 
 
 HOLDOUT_SEED = 20261226
@@ -37,14 +40,6 @@ def fit_hourly_profile(training: list[LogWindow]) -> dict[int, tuple[float, floa
     }
 
 
-def volume_scores(windows: list[LogWindow], profile: dict[int, tuple[float, float]]) -> np.ndarray:
-    scores = []
-    for window in windows:
-        mean, spread = profile[window.window_start.astimezone(UTC).hour]
-        scores.append(abs(window.total_count - mean) / spread)
-    return np.array(scores)
-
-
 def main() -> None:
     normal = [window for window, _ in generate_windows()[:3 * MINUTES_PER_DAY]]
     training = normal[:2 * MINUTES_PER_DAY]
@@ -60,13 +55,19 @@ def main() -> None:
     forest_cutoff = float(np.quantile(normal_scores, 0.995, method="higher"))
     volume_cutoff = float(np.quantile(normal_volume, 0.995, method="higher"))
 
+    detector = {
+        "model": forest,
+        "features": FEATURES,
+        "window_seconds": 60,
+        "sklearn_version": sklearn_version,
+        "profile": profile,
+        "forest_cutoff": forest_cutoff,
+        "volume_cutoff": volume_cutoff,
+    }
     samples = fresh_holdout()
     windows = [window for window, _ in samples]
     scenarios = [scenario for _, scenario in samples]
-    scores = -forest.score_samples(feature_matrix(windows))
-    deviations = volume_scores(windows, profile)
-    # A ratio above one means at least one of the two cutoffs was exceeded.
-    combined = np.maximum(scores / forest_cutoff, deviations / volume_cutoff)
+    scores, deviations, combined = score_windows(windows, detector)
     report = {
         "holdout_seed": HOLDOUT_SEED,
         "baseline": evaluate(scenarios, scores, baseline_cutoff),
@@ -80,6 +81,7 @@ def main() -> None:
         },
     }
     OUTPUT.mkdir(parents=True, exist_ok=True)
+    joblib.dump(detector, BUNDLE)
     with (OUTPUT / "traffic_comparison.csv").open("w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         writer.writerow([

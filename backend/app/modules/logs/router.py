@@ -1,3 +1,5 @@
+from collections.abc import Callable
+from functools import lru_cache, partial
 from hashlib import sha256
 from itertools import batched, islice
 from typing import Annotated
@@ -10,10 +12,11 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.modules.incidents.models import Incident
 from app.modules.incidents.router import IncidentReader, IncidentWriter, accessible_incidents
-from app.modules.logs.features import build_windows
+from app.modules.logs.features import LogWindow, build_windows
 from app.modules.logs.models import LogEntry, LogUpload, MAX_LOG_BYTES
 from app.modules.logs.processing import parse_entries
 from app.modules.logs.schemas import (
+    AnomalyPage,
     LogEntryResponse, LogFeaturesResponse, LogProcessingResponse, LogUploadResponse,
 )
 from app.modules.users.models import User
@@ -196,4 +199,53 @@ def get_log_features(
         missing_timestamp_count=total - timestamped,
         windows=windows[:limit],
         has_more=len(windows) > limit,
+    )
+
+
+@lru_cache(maxsize=1)
+def get_scorer() -> Callable[[list[LogWindow]], list[dict]]:
+    # Load on first use so the rest of the API can run without ML dependencies.
+    try:
+        from app.modules.logs.detector import load_detector, score_rows
+
+        return partial(score_rows, detector=load_detector())
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Anomaly detector unavailable. Check the ML installation and saved model.",
+        ) from exc
+
+
+@router.get(
+    "/{upload_id}/anomalies",
+    response_model=AnomalyPage,
+    responses={
+        404: {"description": "Upload unavailable for this incident or user"},
+        409: {"description": "Upload needs processing"},
+        503: {"description": "Detector unavailable"},
+    },
+)
+def get_anomalies(
+    incident_id: UUID,
+    response: Response,
+    features: Annotated[LogFeaturesResponse, Depends(get_log_features)],
+) -> AnomalyPage:
+    """Score a page of observed minutes. Ratios above one exceed a calibrated cutoff."""
+    if features.total_entries == features.missing_timestamp_count:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="No timestamped windows to score. Check the log timestamps.",
+        )
+
+    scorer = get_scorer()
+    results = scorer(features.windows)
+    response.headers["Cache-Control"] = "no-store"
+    return AnomalyPage(
+        incident_id=incident_id,
+        upload_id=features.upload_id,
+        missing_timestamp_count=features.missing_timestamp_count,
+        window_seconds=features.window_seconds,
+        flagged_on_page=sum(row["flagged"] for row in results),
+        windows=results,
+        has_more=features.has_more,
     )

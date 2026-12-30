@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -40,4 +41,24 @@ class LogFeaturesResponse(BaseModel):
     missing_timestamp_count: int
     window_seconds: int = 60
     windows: list[LogWindow]
+    has_more: bool
+
+
+class AnomalyWindow(BaseModel):
+    window_start: datetime
+    total_count: int
+    forest_score: float
+    volume_deviation: float
+    score_ratio: float
+    flagged: bool
+    triggers: list[Literal["isolation_forest", "high_volume", "low_volume"]]
+
+
+class AnomalyPage(BaseModel):
+    incident_id: UUID
+    upload_id: UUID
+    missing_timestamp_count: int
+    window_seconds: int
+    flagged_on_page: int
+    windows: list[AnomalyWindow]
     has_more: bool

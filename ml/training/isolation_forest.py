@@ -3,26 +3,14 @@
 import csv
 import json
 from collections import Counter
-from collections.abc import Iterable
-from pathlib import Path
 
 import joblib
 import numpy as np
 from sklearn.ensemble import IsolationForest
 from sklearn.metrics import average_precision_score, confusion_matrix, precision_recall_fscore_support
 
-from backend.app.modules.logs.features import LogWindow
+from backend.app.modules.logs.detector import FEATURES, OUTPUT, feature_matrix
 from ml.preprocessing.synthetic import MINUTES_PER_DAY, generate_windows
-
-
-FEATURES = (
-    "total_count", "warning_count", "error_count", "critical_count", "unknown_count", "error_rate",
-)
-OUTPUT = Path(__file__).resolve().parents[1] / "artifacts"
-
-
-def feature_matrix(windows: Iterable[LogWindow]) -> np.ndarray:
-    return np.array([[getattr(window, name) for name in FEATURES] for window in windows])
 
 
 def evaluate(scenarios: list[str], test_scores: np.ndarray, threshold: float) -> dict:
