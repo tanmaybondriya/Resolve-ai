@@ -83,3 +83,12 @@ class AnomalyEventPage(BaseModel):
     missing_timestamp_count: int
     events: list[AnomalyEvent]
     has_more: bool
+
+
+class EventEvidencePage(BaseModel):
+    incident_id: UUID
+    upload_id: UUID
+    event: AnomalyEvent
+    severity_counts: dict[str, int]
+    entries: list[LogEntryResponse]
+    has_more: bool

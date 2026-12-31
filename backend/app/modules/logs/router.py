@@ -1,11 +1,14 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import closing
+from datetime import UTC
 from functools import lru_cache, partial
 from hashlib import sha256
-from itertools import batched, islice
+from itertools import batched, dropwhile, islice
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from pydantic import AwareDatetime
 from sqlalchemy import func, insert, select
 from sqlalchemy.orm import Session
 
@@ -17,7 +20,7 @@ from app.modules.logs.features import LogWindow, build_windows
 from app.modules.logs.models import LogEntry, LogUpload, MAX_LOG_BYTES
 from app.modules.logs.processing import parse_entries
 from app.modules.logs.schemas import (
-    AnomalyEventPage, AnomalyPage, AnomalyWindow,
+    AnomalyEvent, AnomalyEventPage, AnomalyPage, AnomalyWindow, EventEvidencePage,
     LogEntryResponse, LogFeaturesResponse, LogProcessingResponse, LogUploadResponse,
 )
 from app.modules.users.models import User
@@ -260,6 +263,27 @@ def get_anomalies(
     )
 
 
+def iter_anomaly_events(db: Session, upload_id: UUID) -> Iterator[AnomalyEvent]:
+    scorer = get_scorer()
+    with db.execute(timestamped_entries(upload_id)) as rows:
+        scored = (
+            AnomalyWindow.model_validate(row)
+            for batch in batched(build_windows(rows.tuples()), 500)
+            for row in scorer(list(batch))
+        )
+        yield from group_events(scored)
+
+
+def count_missing_for_events(db: Session, user: User, incident_id: UUID, upload_id: UUID) -> int:
+    total, missing = processed_counts(db, user, incident_id, upload_id)
+    if total == missing:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="No timestamped windows to score. Check the log timestamps.",
+        )
+    return missing
+
+
 @router.get("/{upload_id}/anomalies/events", response_model=AnomalyEventPage)
 def list_anomaly_events(
     incident_id: UUID,
@@ -271,21 +295,9 @@ def list_anomaly_events(
     offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
 ) -> AnomalyEventPage:
     """Return whole events in chronological order. Missing or normal minutes break a run."""
-    total, missing = processed_counts(db, user, incident_id, upload_id)
-    if total == missing:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="No timestamped windows to score. Check the log timestamps.",
-        )
-    scorer = get_scorer()
-    with db.execute(timestamped_entries(upload_id)) as rows:
-        # Carry the open event across scoring batches and paginate only completed events.
-        scored = (
-            AnomalyWindow.model_validate(row)
-            for batch in batched(build_windows(rows.tuples()), 500)
-            for row in scorer(list(batch))
-        )
-        events = list(islice(group_events(scored), offset, offset + limit + 1))
+    missing = count_missing_for_events(db, user, incident_id, upload_id)
+    with closing(iter_anomaly_events(db, upload_id)) as stream:
+        events = list(islice(stream, offset, offset + limit + 1))
 
     response.headers["Cache-Control"] = "no-store"
     return AnomalyEventPage(
@@ -294,4 +306,46 @@ def list_anomaly_events(
         missing_timestamp_count=missing,
         events=events[:limit],
         has_more=len(events) > limit,
+    )
+
+
+@router.get("/{upload_id}/anomalies/events/evidence", response_model=EventEvidencePage)
+def get_event_evidence(
+    incident_id: UUID,
+    upload_id: UUID,
+    event_start: AwareDatetime,
+    response: Response,
+    user: IncidentReader,
+    db: Annotated[Session, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> EventEvidencePage:
+    """Use the exact start from the events response to retrieve normalized log evidence."""
+    count_missing_for_events(db, user, incident_id, upload_id)
+    start = event_start.astimezone(UTC)
+    with closing(iter_anomaly_events(db, upload_id)) as stream:
+        event = next(dropwhile(lambda item: item.start < start, stream), None)
+    if event is None or event.start != start:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+
+    bounds = (
+        LogEntry.upload_id == upload_id,
+        LogEntry.timestamp >= event.start,
+        LogEntry.timestamp < event.end_exclusive,
+    )
+    counts = db.execute(
+        select(LogEntry.severity, func.count()).where(*bounds).group_by(LogEntry.severity)
+    ).all()
+    entries = db.scalars(
+        select(LogEntry).where(*bounds)
+        .order_by(LogEntry.timestamp, LogEntry.sequence).offset(offset).limit(limit + 1)
+    ).all()
+    response.headers["Cache-Control"] = "no-store"
+    return EventEvidencePage(
+        incident_id=incident_id,
+        upload_id=upload_id,
+        event=event,
+        severity_counts={severity: count for severity, count in counts},
+        entries=[LogEntryResponse.model_validate(entry) for entry in entries[:limit]],
+        has_more=len(entries) > limit,
     )

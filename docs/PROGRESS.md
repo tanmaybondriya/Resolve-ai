@@ -319,6 +319,15 @@ Completed on 2026-12-31.
 - Stream normalized timestamp and severity rows, score batches of 500 observed minutes, and paginate after grouping. `limit` defaults to 50 and accepts 1 through 100. `offset` skips complete events. No schema changes, model retraining or new dependencies were required.
 - All 12 backend tests passed. Live Uvicorn checks with the saved detector and a temporary SQLite database using UTC-aware timestamps verified a 502-minute event crossing scoring batches, gap handling, whole-event pagination, access controls, missing timestamps, unprocessed uploads, OpenAPI security and existing feature and score routes. Removed synthetic records. Local PostgreSQL timed out, so PostgreSQL-specific verification remains pending.
 
+## Incident log evidence retrieval
+
+Implemented on 2027-01-01. Local PostgreSQL verification is pending.
+
+- Added `GET /incidents/{incident_id}/logs/{upload_id}/anomalies/events/evidence`. Copy the exact timezone-aware `start` from the event list into the `event_start` query parameter. The server checks incident and upload access, recalculates the event and supplies its exclusive end. Missing, inaccessible or mismatched events return 404.
+- The response includes the event, severity counts across the entire event and a chronological page of normalized, previously redacted entries. Source sequence breaks timestamp ties. Only entries in the selected upload with timestamps at or after the start and strictly before the end qualify. Use `limit`, `offset` and `has_more` for entry pagination. Event membership indicates temporal overlap and does not prove causality.
+- Shared the streaming event calculation with the event-list route. No migration or extra dependency was needed. Both endpoints currently recompute scores as they scan the upload.
+- All 14 backend tests passed. Live FastAPI checks using temporary SQLite with UTC handling and the saved detector verified a 502-minute event across scoring batches and a separate two-minute event after a gap. Verified access restrictions, redaction, boundaries, ordering, counts, pagination, missing timestamps, unprocessed uploads and existing scoring and feature routes. Synthetic test data was removed. Local PostgreSQL still timed out after a stalled container restart attempt.
+
 ## Next milestone
 
-Verify the event endpoint against PostgreSQL once available, then begin incident log evidence retrieval for investigation after confirmation.
+Recheck grouped events and evidence on PostgreSQL after local service recovery, then begin knowledge base document ingestion and management after confirmation.
