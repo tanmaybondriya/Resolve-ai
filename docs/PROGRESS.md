@@ -340,6 +340,15 @@ Completed on 2026-12-31.
 
 After Docker PostgreSQL is healthy, apply the migration from the repository root with `.\backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head`. As an admin, send multipart fields `title`, `category` and `file` to `POST /knowledge/documents`. Inspect `GET /knowledge/documents/{document_id}/chunks` using the returned ID.
 
+## Knowledge chunk embeddings and vector storage
+
+2026-12-31
+
+- Store a nullable 384-dimensional pgvector value and model revision together on each chunk. Existing uploads start pending. Local CPU inference pools token segments for long chunks and normalizes the result.
+- Admin POST and GET at `/knowledge/documents/{document_id}/embeddings` generate a batch and read progress respectively. POST defaults to 32 chunks, accepts `limit` from 1 to 64 and skips current vectors. Repeat until `remaining_count` reaches zero.
+- From the root, install both requirements files with `.\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt -r ml/requirements.txt`. Run `docker compose up -d --wait postgres` for the pgvector image, then `.\backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head`. From backend, run `.\.venv\Scripts\python.exe -m app.modules.knowledge.embeddings` once to cache the pinned model.
+- All 17 tests and pip check passed. Disposable PostgreSQL 17 with pgvector passed migration round trip and Alembic check. Direct route calls verified model failure, batch progress, retry, unit vectors and cascading deletion. Docker startup and authenticated HTTP checks remain unverified.
+
 ## Next milestone
 
-Generate embeddings for knowledge chunks and add vector storage after confirmation.
+Retrieve similar knowledge chunks by semantic similarity with source references.

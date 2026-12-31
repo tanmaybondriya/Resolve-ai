@@ -2,10 +2,14 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, Uuid, func
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import CheckConstraint, DateTime, Enum, ForeignKey, Integer, String, Text, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
+
+
+EMBEDDING_DIMENSIONS = 384
 
 
 class DocumentCategory(StrEnum):
@@ -41,6 +45,12 @@ class KnowledgeDocument(Base):
 
 class KnowledgeChunk(Base):
     __tablename__ = "knowledge_chunks"
+    __table_args__ = (
+        CheckConstraint(
+            "(embedding IS NULL) = (embedding_model IS NULL)",
+            name="ck_knowledge_chunks_embedding_pair",
+        ),
+    )
 
     document_id: Mapped[UUID] = mapped_column(
         Uuid, ForeignKey("knowledge_documents.id", ondelete="CASCADE"), primary_key=True
@@ -49,3 +59,7 @@ class KnowledgeChunk(Base):
     start_offset: Mapped[int] = mapped_column(Integer)
     end_offset: Mapped[int] = mapped_column(Integer)
     content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float] | None] = mapped_column(
+        Vector(EMBEDDING_DIMENSIONS), deferred=True
+    )
+    embedding_model: Mapped[str | None] = mapped_column(String(160))

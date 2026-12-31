@@ -43,3 +43,12 @@ class ChunkResponse(BaseModel):
     start_offset: int
     end_offset: int
     content: str
+
+
+class EmbeddingStatus(BaseModel):
+    document_id: UUID
+    model: str
+    dimensions: int
+    chunk_count: int
+    generated_count: int
+    remaining_count: int

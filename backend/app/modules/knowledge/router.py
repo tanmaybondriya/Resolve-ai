@@ -4,13 +4,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from psycopg.errors import UniqueViolation
-from sqlalchemy import insert, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.modules.auth.dependencies import require_roles
-from app.modules.knowledge.models import DocumentCategory, KnowledgeChunk, KnowledgeDocument
+from app.modules.knowledge.embeddings import MODEL_ID, embed_texts
+from app.modules.knowledge.models import EMBEDDING_DIMENSIONS, DocumentCategory, KnowledgeChunk, KnowledgeDocument
+from app.modules.knowledge.schemas import EmbeddingStatus
 from app.modules.knowledge.processing import MAX_DOCUMENT_BYTES, read_document, split_document
 from app.modules.knowledge.schemas import ChunkResponse, DocumentResponse, DocumentTitle, DocumentUpdate
 from app.modules.logs.processing import redact
@@ -22,11 +24,59 @@ Admin = Annotated[User, Depends(require_roles(UserRole.ADMIN))]
 Database = Annotated[Session, Depends(get_db)]
 
 
-def find_document(db: Session, document_id: UUID) -> KnowledgeDocument:
-    document = db.get(KnowledgeDocument, document_id)
+def find_document(db: Session, document_id: UUID, *, lock: bool = False) -> KnowledgeDocument:
+    document = db.get(KnowledgeDocument, document_id, with_for_update=lock)
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
     return document
+
+
+def embedding_status(db: Session, document: KnowledgeDocument, generated: int = 0) -> EmbeddingStatus:
+    remaining = db.scalar(
+        select(func.count()).select_from(KnowledgeChunk).where(
+            KnowledgeChunk.document_id == document.id,
+            KnowledgeChunk.embedding_model.is_distinct_from(MODEL_ID),
+        )
+    )
+    return EmbeddingStatus(
+        document_id=document.id, model=MODEL_ID, dimensions=EMBEDDING_DIMENSIONS,
+        chunk_count=document.chunk_count, generated_count=generated, remaining_count=remaining,
+    )
+
+
+@router.get("/{document_id}/embeddings")
+def read_embedding_status(document_id: UUID, user: Admin, db: Database, response: Response) -> EmbeddingStatus:
+    response.headers["Cache-Control"] = "no-store"
+    return embedding_status(db, find_document(db, document_id))
+
+
+@router.post("/{document_id}/embeddings")
+def generate_embeddings(
+    document_id: UUID, user: Admin, db: Database, response: Response,
+    limit: Annotated[int, Query(ge=1, le=64)] = 32,
+) -> EmbeddingStatus:
+    # Serialize batches for the same document so concurrent retries skip completed chunks.
+    document = find_document(db, document_id, lock=True)
+    chunks = db.scalars(
+        select(KnowledgeChunk).where(
+            KnowledgeChunk.document_id == document_id,
+            KnowledgeChunk.embedding_model.is_distinct_from(MODEL_ID),
+        ).order_by(KnowledgeChunk.sequence).limit(limit)
+    ).all()
+    if chunks:
+        try:
+            vectors = embed_texts([chunk.content for chunk in chunks])
+        except (ImportError, OSError, RuntimeError, ValueError) as error:
+            db.rollback()
+            raise HTTPException(503, "Local embedding model unavailable. Check model setup.") from error
+        for chunk, vector in zip(chunks, vectors, strict=True):
+            chunk.embedding = vector
+            chunk.embedding_model = MODEL_ID
+        db.flush()
+    result = embedding_status(db, document, len(chunks))
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return result
 
 
 @router.post("", response_model=DocumentResponse, status_code=201, max_body_size=MAX_DOCUMENT_BYTES + 65536)
