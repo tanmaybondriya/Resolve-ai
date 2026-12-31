@@ -328,6 +328,18 @@ Implemented on 2027-01-01. Local PostgreSQL verification is pending.
 - Shared the streaming event calculation with the event-list route. No migration or extra dependency was needed. Both endpoints currently recompute scores as they scan the upload.
 - All 14 backend tests passed. Live FastAPI checks using temporary SQLite with UTC handling and the saved detector verified a 502-minute event across scoring batches and a separate two-minute event after a gap. Verified access restrictions, redaction, boundaries, ordering, counts, pagination, missing timestamps, unprocessed uploads and existing scoring and feature routes. Synthetic test data was removed. Local PostgreSQL still timed out after a stalled container restart attempt.
 
+## Knowledge base document ingestion and management
+
+Completed on 2026-12-31.
+
+- Verified the previously pending grouped events and evidence checks on a disposable loopback PostgreSQL 17.12 server. The live authenticated API passed event grouping across 502 minutes, a separate two-minute episode, redaction, access restrictions, chronological boundaries, UTC offsets and pagination. The usual Docker service on port 5432 was still timing out.
+- Added admin-only upload, list, detail, metadata update, chunk preview and deletion routes under `/knowledge/documents`. Categories are `technical_documentation`, `incident_report`, `troubleshooting_guide`, `api_documentation` and `runbook`.
+- The first ingestion version accepts UTF-8 Markdown and plain text up to 1 MiB. It normalizes Unicode and line endings, applies the existing pattern-based redaction before chunking and stores the processed text as ordered chunks. Original document bytes are discarded. Use only synthetic or public material. Treat chunk content as untrusted text.
+- Each chunk contains at most 1,200 characters, with 150 characters of overlap. Prefer paragraph, line and word boundaries. Each chunk carries a document ID, one-based sequence and character offsets into the normalized text, with an exclusive end. Duplicate normalized, redacted content returns HTTP 409. Document metadata and chunks commit together. Removing the document cascades to its chunks.
+- Tested PostgreSQL upgrade, downgrade and re-upgrade for revision `e4cb9bb75f1b` in isolation. Alembic reported no drift. All 17 backend tests passed. Live checks covered all six operations, auth, metadata changes, invalid input, redaction, duplicate races and cascading deletion. Removed synthetic records. No new application dependency was added.
+
+After Docker PostgreSQL is healthy, apply the migration from the repository root with `.\backend\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head`. As an admin, send multipart fields `title`, `category` and `file` to `POST /knowledge/documents`. Inspect `GET /knowledge/documents/{document_id}/chunks` using the returned ID.
+
 ## Next milestone
 
-Recheck grouped events and evidence on PostgreSQL after local service recovery, then begin knowledge base document ingestion and management after confirmation.
+Generate embeddings for knowledge chunks and add vector storage after confirmation.

@@ -6,6 +6,7 @@ from app.database.config import get_database_url
 # Import models so their tables are registered in Base.metadata for autogenerate.
 from app.modules.auth.models import AuthSession
 from app.modules.incidents.models import Incident
+from app.modules.knowledge.models import KnowledgeDocument, KnowledgeChunk
 from app.modules.logs.models import LogUpload
 from app.modules.users.models import User
 

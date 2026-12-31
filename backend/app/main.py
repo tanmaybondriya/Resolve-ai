@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 
 from app.modules.auth.router import router as auth_router
 from app.modules.incidents.router import router as incidents_router
+from app.modules.knowledge.router import router as knowledge_router
 from app.modules.logs.router import router as logs_router
 from app.modules.users.router import router as users_router
 
@@ -14,6 +15,7 @@ app = FastAPI(title="ResolveAI API",
 app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(incidents_router)
+app.include_router(knowledge_router)
 app.include_router(logs_router)
 
 
