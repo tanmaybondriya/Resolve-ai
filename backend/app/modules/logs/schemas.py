@@ -44,6 +44,9 @@ class LogFeaturesResponse(BaseModel):
     has_more: bool
 
 
+Trigger = Literal["isolation_forest", "high_volume", "low_volume"]
+
+
 class AnomalyWindow(BaseModel):
     window_start: datetime
     total_count: int
@@ -51,7 +54,7 @@ class AnomalyWindow(BaseModel):
     volume_deviation: float
     score_ratio: float
     flagged: bool
-    triggers: list[Literal["isolation_forest", "high_volume", "low_volume"]]
+    triggers: list[Trigger]
 
 
 class AnomalyPage(BaseModel):
@@ -61,4 +64,22 @@ class AnomalyPage(BaseModel):
     window_seconds: int
     flagged_on_page: int
     windows: list[AnomalyWindow]
+    has_more: bool
+
+
+class AnomalyEvent(BaseModel):
+    start: datetime
+    end_exclusive: datetime
+    duration_minutes: int
+    total_count: int
+    peak_minute: datetime
+    peak_score_ratio: float
+    triggers: list[Trigger]
+
+
+class AnomalyEventPage(BaseModel):
+    incident_id: UUID
+    upload_id: UUID
+    missing_timestamp_count: int
+    events: list[AnomalyEvent]
     has_more: bool

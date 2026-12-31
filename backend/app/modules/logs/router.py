@@ -12,11 +12,12 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.modules.incidents.models import Incident
 from app.modules.incidents.router import IncidentReader, IncidentWriter, accessible_incidents
+from app.modules.logs.events import group_events
 from app.modules.logs.features import LogWindow, build_windows
 from app.modules.logs.models import LogEntry, LogUpload, MAX_LOG_BYTES
 from app.modules.logs.processing import parse_entries
 from app.modules.logs.schemas import (
-    AnomalyPage,
+    AnomalyEventPage, AnomalyPage, AnomalyWindow,
     LogEntryResponse, LogFeaturesResponse, LogProcessingResponse, LogUploadResponse,
 )
 from app.modules.users.models import User
@@ -161,17 +162,7 @@ def list_entries(
     return [LogEntryResponse.model_validate(entry) for entry in entries]
 
 
-@router.get("/{upload_id}/features", response_model=LogFeaturesResponse)
-def get_log_features(
-    incident_id: UUID,
-    upload_id: UUID,
-    response: Response,
-    user: IncidentReader,
-    db: Annotated[Session, Depends(get_db)],
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
-) -> LogFeaturesResponse:
-    """Return observed UTC minutes. Error rate includes ERROR and CRITICAL entries."""
+def processed_counts(db: Session, user: User, incident_id: UUID, upload_id: UUID) -> tuple[int, int]:
     find_upload(db, user, incident_id, upload_id)
     total, timestamped = db.execute(
         select(func.count(), func.count(LogEntry.timestamp))
@@ -183,20 +174,38 @@ def get_log_features(
             status_code=status.HTTP_409_CONFLICT, detail="Process the log upload first"
         )
 
-    query = (
+    return total, total - timestamped
+
+
+def timestamped_entries(upload_id: UUID):
+    return (
         select(LogEntry.timestamp, LogEntry.severity)
         .where(LogEntry.upload_id == upload_id, LogEntry.timestamp.is_not(None))
         .order_by(LogEntry.timestamp, LogEntry.sequence)
         .execution_options(yield_per=1000)
     )
-    with db.execute(query) as rows:
+
+
+@router.get("/{upload_id}/features", response_model=LogFeaturesResponse)
+def get_log_features(
+    incident_id: UUID,
+    upload_id: UUID,
+    response: Response,
+    user: IncidentReader,
+    db: Annotated[Session, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> LogFeaturesResponse:
+    """Return observed UTC minutes. Error rate includes ERROR and CRITICAL entries."""
+    total, missing = processed_counts(db, user, incident_id, upload_id)
+    with db.execute(timestamped_entries(upload_id)) as rows:
         windows = list(islice(build_windows(rows.tuples()), offset, offset + limit + 1))
 
     response.headers["Cache-Control"] = "no-store"
     return LogFeaturesResponse(
         upload_id=upload_id,
         total_entries=total,
-        missing_timestamp_count=total - timestamped,
+        missing_timestamp_count=missing,
         windows=windows[:limit],
         has_more=len(windows) > limit,
     )
@@ -248,4 +257,41 @@ def get_anomalies(
         flagged_on_page=sum(row["flagged"] for row in results),
         windows=results,
         has_more=features.has_more,
+    )
+
+
+@router.get("/{upload_id}/anomalies/events", response_model=AnomalyEventPage)
+def list_anomaly_events(
+    incident_id: UUID,
+    upload_id: UUID,
+    response: Response,
+    user: IncidentReader,
+    db: Annotated[Session, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> AnomalyEventPage:
+    """Return whole events in chronological order. Missing or normal minutes break a run."""
+    total, missing = processed_counts(db, user, incident_id, upload_id)
+    if total == missing:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="No timestamped windows to score. Check the log timestamps.",
+        )
+    scorer = get_scorer()
+    with db.execute(timestamped_entries(upload_id)) as rows:
+        # Carry the open event across scoring batches and paginate only completed events.
+        scored = (
+            AnomalyWindow.model_validate(row)
+            for batch in batched(build_windows(rows.tuples()), 500)
+            for row in scorer(list(batch))
+        )
+        events = list(islice(group_events(scored), offset, offset + limit + 1))
+
+    response.headers["Cache-Control"] = "no-store"
+    return AnomalyEventPage(
+        incident_id=incident_id,
+        upload_id=upload_id,
+        missing_timestamp_count=missing,
+        events=events[:limit],
+        has_more=len(events) > limit,
     )

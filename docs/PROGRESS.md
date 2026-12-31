@@ -310,6 +310,15 @@ The LSTM detected 113/120 warning-burst minutes versus 6/120 for the traffic-awa
 
 Run `python -m ml.evaluation.compare_detectors` from the repository root using the ML environment and existing trusted local artifacts. Outputs are `ml/artifacts/detector_comparison.csv` and `ml/artifacts/detector_comparison.json`. A second run with fitting disabled reproduced both files byte for byte. Verified unchanged saved artifacts, timestamp separation from prior test runs, per-minute decisions, episode counts and F1 independently from the CSV.
 
+## Grouped anomaly evidence
+
+Completed on 2026-12-31.
+
+- Added `GET /incidents/{incident_id}/logs/{upload_id}/anomalies/events` with the existing upload and incident read permissions. Events are computed on demand per upload. The endpoint returns a chronological page of complete events and the count of entries missing timestamps.
+- Merge flagged minutes only when their UTC starts are exactly one minute apart. A normal or missing minute ends the event. Report inclusive start, exclusive end, duration in minutes, total log count, the earliest peak minute and score ratio, and the union of detector triggers. Triggers identify symptoms and do not establish a root cause.
+- Stream normalized timestamp and severity rows, score batches of 500 observed minutes, and paginate after grouping. `limit` defaults to 50 and accepts 1 through 100. `offset` skips complete events. No schema changes, model retraining or new dependencies were required.
+- All 12 backend tests passed. Live Uvicorn checks with the saved detector and a temporary SQLite database using UTC-aware timestamps verified a 502-minute event crossing scoring batches, gap handling, whole-event pagination, access controls, missing timestamps, unprocessed uploads, OpenAPI security and existing feature and score routes. Removed synthetic records. Local PostgreSQL timed out, so PostgreSQL-specific verification remains pending.
+
 ## Next milestone
 
-Group consecutive flagged minutes into incident-level anomaly evidence for review after confirmation.
+Verify the event endpoint against PostgreSQL once available, then begin incident log evidence retrieval for investigation after confirmation.
