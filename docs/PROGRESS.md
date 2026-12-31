@@ -271,6 +271,28 @@ $env:OMP_NUM_THREADS = '1'
 
 The local `ml/artifacts/lstm_sequences.npz` contains float32 feature arrays, end times and test labels. The trusted local `lstm_preprocessing.joblib` stores the scaler, feature order, sequence length and minute duration for subsequent inference.
 
+## First offline LSTM autoencoder
+
+Completed on 2026-12-31.
+
+- Added PyTorch to the ML requirements. The CPU run used a 16-unit LSTM encoder, a decoder fed the repeated final hidden state and a six-feature output layer. Trained for 20 epochs with Adam, batch size 64 and seed 42 on 2,871 normal synthetic sequences. Mean squared error over all ten reconstructed minutes fell from 0.9882 to 0.6721 during training.
+- Scored the last minute of each sequence to match the existing end-minute labels. Used only the separate 1,431 normal calibration sequences to choose the 99th percentile cutoff (higher method, strict greater-than). The cutoff was 2.392832, with 14 calibration alerts.
+- On 1,431 held-out synthetic minutes, 40 of 60 anomalous minutes were flagged, with 15 false alerts and 1,356 true negatives. Precision was 72.73%, recall 66.67%, F1 69.57% and average precision 79.87%. Detected 20/20 error bursts, 10/10 warning bursts, 9/20 volume spikes and 1/10 low-volume minutes. Counts refer to minutes within episodes. The original forest detected 29 anomalous minutes with 14 false positives on these same timestamps.
+- This initial test day was previously inspected during baseline development. The results are exploratory. Evaluate on fresh synthetic data before selecting a detector. The existing scoring API still uses the traffic-aware forest.
+- Verified seven ML tests and eight backend tests, dependency consistency and checkpoint reload. Independently checked the saved scaler against the original feature CSV, the calibration percentile and all 1,431 test predictions.
+
+Run in PowerShell from the repository root after preparing the sequences above. The CPU wheel index is used for local Windows training.
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+.\backend\.venv\Scripts\python.exe -m ml.training.lstm_autoencoder
+.\backend\.venv\Scripts\python.exe -m unittest discover -s ml/tests -v
+```
+
+Local outputs in `ml/artifacts/` are `lstm_autoencoder.pt` (weights, scaling values, feature order, architecture settings and cutoff), `lstm_metrics.json` and `lstm_predictions.csv`.
+
 ## Next milestone
 
-Train the first LSTM autoencoder on normal sequences and evaluate reconstruction errors using a separate calibration set after confirmation.
+Compare the frozen LSTM, original forest and traffic-aware detector on the same fresh synthetic minutes after confirmation.
