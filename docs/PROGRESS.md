@@ -251,6 +251,26 @@ Completed on 2026-12-30.
 
 For a fresh setup install `ml/requirements.txt` in the backend virtual environment and generate the local model once using the comparison command above. With the backend running, authorize in Swagger at `/docs`, process a synthetic upload and try the anomalies route. An unprocessed upload returns 409, an upload without timestamped entries returns 422 and an unavailable detector returns 503.
 
+## Consecutive minute sequences for the LSTM autoencoder
+
+Completed on 2026-12-30.
+
+- Prepared overlapping ten-minute samples with a one-minute stride and the existing six-feature ordering. Each sample ends at the minute it describes. The first nine minutes of each continuous run provide context before the first complete sample. Missing minutes break the sequence. Duplicate, out-of-order or unaligned timestamps are rejected.
+- Split the original synthetic windows chronologically before building sequences. Fit the standard scaler once on 2,880 individual normal training minutes so overlapping windows cannot bias its statistics. Use the same frozen scaler on calibration and test data. Process each upload independently and preserve context across pages within the same upload.
+- Generated 2,871 training, 1,431 calibration and 1,431 test sequences, each with shape (10, 6). Test labels refer to the final minute of each sequence. All 60 injected anomalous end minutes have complete context. No neural network was trained in this step.
+- Verified all five sequence tests and eight backend tests. Independently compared the persisted scaler statistics, UTC timestamps, overlapping rows and synthetic labels with the original baseline CSV.
+
+From the repository root:
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+.\backend\.venv\Scripts\python.exe -m ml.preprocessing.sequences
+.\backend\.venv\Scripts\python.exe -m unittest discover -s ml/tests -v
+```
+
+The local `ml/artifacts/lstm_sequences.npz` contains float32 feature arrays, end times and test labels. The trusted local `lstm_preprocessing.joblib` stores the scaler, feature order, sequence length and minute duration for subsequent inference.
+
 ## Next milestone
 
-Prepare ordered sequences of consecutive minute windows for the LSTM autoencoder after confirmation.
+Train the first LSTM autoencoder on normal sequences and evaluate reconstruction errors using a separate calibration set after confirmation.
