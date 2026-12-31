@@ -293,6 +293,23 @@ $env:OMP_NUM_THREADS = '1'
 
 Local outputs in `ml/artifacts/` are `lstm_autoencoder.pt` (weights, scaling values, feature order, architecture settings and cutoff), `lstm_metrics.json` and `lstm_predictions.csv`.
 
+## Frozen anomaly detector comparison
+
+Completed on 2026-12-31.
+
+- Used seed 20261231 for eight new synthetic days (February 1–8, 2026 UTC), with six ten-minute episodes per day and 12 episodes per scenario overall. Excluded the first nine minutes of every day for all detectors so each LSTM input had ten consecutive minutes. Scored the same 11,448 minutes, including 480 anomalous minutes, without retraining or changing cutoffs.
+- Counted an episode as detected when at least one minute inside it was flagged. False positives count normal minutes rather than distinct alerts.
+
+| Detector | Detected minutes | False positives | Precision | Recall | F1 | Episodes caught |
+|---|---:|---:|---:|---:|---:|---:|
+| Original Isolation Forest | 193/480 | 122 | 61.27% | 40.21% | 48.55% | 31/48 |
+| Traffic-aware forest | 346/480 | 117 | 74.73% | 72.08% | 73.38% | 42/48 |
+| LSTM autoencoder | 356/480 | 130 | 73.25% | 74.17% | 73.71% | 46/48 |
+
+The LSTM detected 113/120 warning-burst minutes versus 6/120 for the traffic-aware forest. The traffic-aware forest detected 120/120 low-volume minutes versus 17/120 for the LSTM. Retain the traffic-aware detector in the API for now given the importance of traffic drops and its lower false-positive count. The same synthetic generator was used throughout, so these results give limited evidence about real services.
+
+Run `python -m ml.evaluation.compare_detectors` from the repository root using the ML environment and existing trusted local artifacts. Outputs are `ml/artifacts/detector_comparison.csv` and `ml/artifacts/detector_comparison.json`. A second run with fitting disabled reproduced both files byte for byte. Verified unchanged saved artifacts, timestamp separation from prior test runs, per-minute decisions, episode counts and F1 independently from the CSV.
+
 ## Next milestone
 
-Compare the frozen LSTM, original forest and traffic-aware detector on the same fresh synthetic minutes after confirmation.
+Group consecutive flagged minutes into incident-level anomaly evidence for review after confirmation.
